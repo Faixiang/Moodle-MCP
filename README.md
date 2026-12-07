@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Moodle-MCP" width="100%">
+<img src="docs/banner.svg" alt="Moodle-Mcp" width="100%">
 
-# Moodle-MCP
+# Moodle-Mcp
 
 ### Your Moodle, as tools an AI agent can actually use
 
@@ -12,9 +12,9 @@ Read assignments, deadlines and course files straight out of the Moodle Web Serv
 <img src="https://img.shields.io/badge/python-3.8%2B-3772FF?logo=python&logoColor=white" alt="Python 3.8+">
 <img src="https://img.shields.io/badge/MCP-2024--11--05-8A2BE2" alt="MCP 2024-11-05">
 <img src="https://img.shields.io/badge/Moodle-3.x%20%7C%204.x-F98012?logo=moodle&logoColor=white" alt="Moodle 3.x / 4.x">
-<img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero dependencies">
-<a href="https://github.com/Faixiang/Moodle-MCP/stargazers"><img src="https://img.shields.io/github/stars/Faixiang/Moodle-MCP?style=social" alt="GitHub stars"></a>
-<img src="https://img.shields.io/badge/version-1.4.0-1f6feb" alt="Version 1.4.0">
+<img src="https://img.shields.io/badge/dependencies-stdlib%20%2B%20optional-success" alt="No required dependencies">
+<a href="https://github.com/Faixiang/moodle-mcp/stargazers"><img src="https://img.shields.io/github/stars/Faixiang/moodle-mcp?style=social" alt="GitHub stars"></a>
+<img src="https://img.shields.io/badge/version-1.5.0-1f6feb" alt="Version 1.5.0">
 <img src="https://img.shields.io/badge/status-actively%20maintained-brightgreen" alt="Actively maintained">
 
 <p>
@@ -53,11 +53,13 @@ Read assignments, deadlines and course files straight out of the Moodle Web Serv
 
 Moodle powers a large share of universities and colleges worldwide, yet it had no general-purpose MCP server. Scraping it with a headless browser is slow, brittle and tends to trip WAFs — while Moodle itself already ships a stable, documented REST API.
 
-This project is the missing wrapper: **one zero-dependency Python file, ten read-only tools**, working against any Moodle 3.x/4.x site with Web Services enabled.
+This project is the missing wrapper: **one single-file Python server, six read-only tools**, working against any Moodle 3.x/4.x site with Web Services enabled.
 
 ```text
-No pip install. No node. No browser. Just python server.py.
+No node. No browser. No build step. Just python server.py.
 ```
+
+Optional: `pip install curl_cffi` when the site sits behind Cloudflare or another TLS-fingerprinting WAF (see *Requirements*). Without it the server still runs, on the standard library alone.
 
 ## Features ✨
 
@@ -68,7 +70,8 @@ No pip install. No node. No browser. Just python server.py.
 - **Diagnostics built in** — `moodle_site_info` reports site version, account identity and which functions your token may actually call
 
 ### Engineering
-- **Zero dependencies** — Python standard library only (`urllib`, `json`, `ssl`), so nothing pollutes your runtime
+- **No required dependencies** — runs on the Python standard library (`urllib`, `json`, `ssl`); `curl_cffi` is picked up automatically if present and used for browser-grade TLS fingerprinting
+- **WAF-tolerant** — browser TLS impersonation through a reused session, so `cf_clearance` survives consecutive calls; a `403`/`429` transparently rebuilds the session and retries once
 - **Single file** — copy `server.py` anywhere; no package layout, no build step
 - **stdio JSON-RPC 2.0** — drops into Claude Desktop, Cursor, Marvis or any MCP-compatible client
 - **WAF-friendly** — serialised calls with a 150 ms gap, because hammering Moodle gets you `502`
@@ -78,8 +81,6 @@ No pip install. No node. No browser. Just python server.py.
 
 | Tool | What it does | Arguments |
 |---|---|---|
-| `moodle_setup_guide` | Step-by-step guide for getting a Moodle web-service token and wiring it into this server (browser UI path, SSO caveat, `config.json` and environment-variable options). Needs no token, so it always works. Call it on first setup or after a `TOKEN_MISSING` error. | — |
-| `moodle_config_status` | Self-check of the local configuration: `config.json` path, existence and parse result, `MOODLE_URL` / `MOODLE_TOKEN` environment variables, effective URL, where the token came from and its length. The token itself is masked to the first 4 characters. Needs no token. | — |
 | `moodle_site_info` | Validate the token, return site name, Moodle version, current user and the list of web-service functions the account may call (diagnostics). | — |
 | `moodle_list_courses` | List every enrolled course with id, shortname and fullname. | — |
 | `moodle_recent_updates` | Content added or updated in the last N days (assignments, files, announcements), newest first. | `days` (default 7), `course_ids` |
@@ -96,6 +97,7 @@ No pip install. No node. No browser. Just python server.py.
 | Component | Notes |
 |---|---|
 | Python | 3.8+ (standard library only) |
+| `curl_cffi` *(optional)* | `pip install curl_cffi` — required only if the site sits behind Cloudflare or a similar TLS-fingerprinting WAF. The server auto-detects it; without it, requests fall back to `urllib`. |
 | MCP protocol | `2024-11-05` |
 | Moodle | 3.x / 4.x with Web Services + REST protocol enabled |
 | Account | Holds the `webservice/rest:use` capability |
@@ -111,7 +113,7 @@ Moodle needs a personal access token. Pick whichever works for your site:
 
 1. Log in to your Moodle site
 2. Avatar → *Preferences* → *Account* → *Security* → *Manage access keys*
-3. *Create*, name it `Moodle-MCP`, service = *Moodle mobile web service*
+3. *Create*, name it `moodle-mcp`, service = *Moodle mobile web service*
 4. Copy the token
 
 **B. Mobile-app service via script (only if your site has local passwords)**
@@ -151,7 +153,7 @@ Claude Desktop / Cursor (`mcp.json`):
   "mcpServers": {
     "moodle": {
       "command": "python",
-      "args": ["/absolute/path/to/Moodle-MCP/server.py"]
+      "args": ["/absolute/path/to/moodle-mcp/server.py"]
     }
   }
 }
@@ -215,6 +217,24 @@ The site's WAF is rate-limiting you. This server already serialises calls and pa
 </details>
 
 <details>
+<summary><b><code>403 Forbidden</code> with <code>Just a moment...</code> or <code>challenges.cloudflare.com</code></b></summary>
+
+The site is behind Cloudflare, and it is rejecting the request at the TLS-fingerprint level — not the token. A valid token, or a spoofed `User-Agent`, will not get past it.
+
+```bash
+pip install curl_cffi   # into the same interpreter that runs server.py
+```
+
+The server detects `curl_cffi` at import and switches to browser-impersonated requests, reusing one session so the `cf_clearance` cookie survives across calls. Restart the MCP client afterwards. Without `curl_cffi` the server still starts, but every call to a Cloudflare-protected site will fail with `403`.
+</details>
+
+<details>
+<summary><b><code>webservice_access_exception</code> in the response body</b></summary>
+
+The token is valid, but the *service* it points at is not authorised for the function you called. In *Manage access keys* confirm the key is bound to a service that includes the needed function; alternatively ask the admin to add it to the service's function list. A fresh token alone will not fix this.
+</details>
+
+<details>
 <summary><b>Tools return empty lists</b></summary>
 
 Check three things: Web Services and the REST protocol are enabled site-wide; the account has `webservice/rest:use`; and any `course_ids` filter you passed is correct. Run `moodle_site_info` first — if the function list is short, the admin restricted your grant to the mobile subset.
@@ -265,7 +285,7 @@ Output is UTF-8. In legacy consoles run `chcp 65001` first, or use Windows Termi
 
 | Version | Date | Highlights |
 |---|---|---|
-| **1.4.0** | 2026-11-02 | Two token-free tools: `moodle_setup_guide` (step-by-step token and wiring instructions) and `moodle_config_status` (config self-check with the token masked). Every `TOKEN_MISSING` error now hands over to them instead of dead-ending. |
+| **1.5.0** | 2026-12-07 | Request layer rebuilt for Cloudflare-protected sites: optional `curl_cffi` with browser TLS impersonation, one reused session so `cf_clearance` persists, and a single transparent session rebuild + retry on `403`/`429`. Falls back to `urllib` when `curl_cffi` is absent, so no new hard dependency and no change to any tool's logic or output. Documented `403 Just a moment...` and `webservice_access_exception` in Troubleshooting. |
 | **1.3.0** | 2026-10-27 | New `moodle_quiz_status` — attempt state, best score and time windows read from `mod_quiz_get_user_attempts`. The quiz blind spot is closed; `moodle_weekly_digest` now points to it. |
 | **1.2.0** | 2026-10-27 | Week numbering is taken from section titles only. Blocks that carry no week number (`Online Judge Questions`, `Project Submission`) keep their own names instead of being silently renumbered. |
 | **1.1.0** | 2026-10-27 | New `moodle_download_week` — pulls a whole week's slides and assignment attachments, verifies size, and skips files that are already on disk. |
@@ -284,14 +304,14 @@ Output is UTF-8. In legacy consoles run `chcp 65001` first, or use Windows Termi
 
 Issues and pull requests are welcome. The whole server is one file — read `server.py` top to bottom in a few minutes.
 
-- Keep the zero-dependency rule: standard library only.
+- Keep the zero-required-dependency rule: the server must keep working on the standard library alone, and treat anything extra (such as `curl_cffi`) as optional, auto-detected, and degradable.
 - Keep every tool read-only.
 - Never commit `config.json`, tokens or captured traffic.
 - If you add a tool, document it in the Tools table and in every language's README.
 
 ## Feedback 📢
 
-Bugs and feature requests: [open an issue](https://github.com/Faixiang/Moodle-MCP/issues).
+Bugs and feature requests: [open an issue](https://github.com/Faixiang/moodle-mcp/issues).
 
 ## License 📝
 
