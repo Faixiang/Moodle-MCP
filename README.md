@@ -40,8 +40,10 @@ Read assignments, deadlines and course files straight out of the Moodle Web Serv
 
 ---
 
-> **Actively maintained.** Latest release **v1.3.0** (2026-10-27): quizzes are no longer a blind spot —
-> `moodle_quiz_status` reads real attempt state and scores. Full [changelog](#changelog-) at the end of this file.
+> **Actively maintained.** Latest release **v1.5.0** (2026-12-07): the request layer now survives Cloudflare —
+> optional `curl_cffi` browser TLS impersonation over one reused session, with a single transparent rebuild and
+> retry on `403`/`429`, and a `urllib` fallback when it is not installed. No new hard dependency, no change to
+> any tool's logic or output. Full [changelog](#changelog-) at the end of this file.
 
 ## Preview 🖥️
 
