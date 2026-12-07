@@ -23,6 +23,35 @@ import re
 import urllib.request
 import urllib.parse
 
+try:  # optional: browser-fingerprint HTTP client, required behind Cloudflare/WAF
+    from curl_cffi import requests as _cf_requests
+except Exception:  # pragma: no cover - stdlib fallback keeps the server zero-dependency
+    _cf_requests = None
+
+IMPERSONATE = "chrome"
+
+_cf_session = None
+
+
+def cf_client(fresh=False):
+    """Shared curl_cffi session: browser TLS fingerprint plus cookies.
+
+    A fresh session per request gets challenged by Cloudflare, so the session
+    (and its cf_clearance cookie) must be reused across calls.
+    """
+    global _cf_session
+    if _cf_requests is None:
+        return None
+    if fresh and _cf_session is not None:
+        try:
+            _cf_session.close()
+        except Exception:
+            pass
+        _cf_session = None
+    if _cf_session is None:
+        _cf_session = _cf_requests.Session(impersonate=IMPERSONATE)
+    return _cf_session
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 if hasattr(sys.stderr, "reconfigure"):
@@ -32,7 +61,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "moodle-mcp"
-SERVER_VERSION = "1.4.0"
+SERVER_VERSION = "1.5.0"
 
 
 def log(msg):
@@ -200,21 +229,49 @@ def moodle_call(function, params=None, cfg=None):
             pairs.append((key, str(val)))
 
     body = urllib.parse.urlencode(pairs).encode("utf-8")
-    req = urllib.request.Request(
-        endpoint,
-        data=body,
-        headers={
-            "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "MoodleMCP/1.0",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=40, context=ssl.create_default_context()) as resp:
-            raw = resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as exc:
-        raise MoodleError("HTTP %s: %s" % (exc.code, exc.reason))
-    except Exception as exc:
-        raise MoodleError("网络请求失败: %s" % exc)
+    if _cf_requests is not None:
+        err = None
+        for attempt in (0, 1):
+            try:
+                sess = cf_client(fresh=(attempt == 1))
+                resp = sess.post(
+                    endpoint,
+                    data=body,
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    timeout=45,
+                )
+                if resp.status_code >= 400:
+                    err = MoodleError("HTTP %s: %s" % (resp.status_code, (resp.reason or "Forbidden")))
+                    if resp.status_code in (403, 429):
+                        continue
+                    raise err
+                raw = resp.text
+                err = None
+                break
+            except MoodleError:
+                raise
+            except Exception as exc:
+                err = MoodleError("网络请求失败: %s" % exc)
+                if attempt == 1:
+                    break
+        if err is not None:
+            raise err
+    else:
+        req = urllib.request.Request(
+            endpoint,
+            data=body,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": "MoodleMCP/1.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=40, context=ssl.create_default_context()) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            raise MoodleError("HTTP %s: %s" % (exc.code, exc.reason))
+        except Exception as exc:
+            raise MoodleError("网络请求失败: %s" % exc)
 
     time.sleep(0.15)
 
@@ -354,21 +411,65 @@ def week_manifest(course_id, week, cfg=None):
 
 def fetch_to_file(url, dest):
     """Download to dest and return (bytes written, content_type)."""
-    req = urllib.request.Request(url, headers={"User-Agent": "MoodleMCP/1.1"})
     tmp = dest + ".part"
-    with urllib.request.urlopen(req, timeout=180, context=ssl.create_default_context()) as resp:
-        ctype = resp.headers.get("Content-Type") or ""
-        first = resp.read(65536)
-        if first[:1] == b"{" and b'"error' in first[:200]:
-            raise MoodleError("下载被拒，站点返回：%s" % first[:200].decode("utf-8", "replace"))
-        with open(tmp, "wb") as fh:
-            fh.write(first)
-            while True:
-                chunk = resp.read(262144)
-                if not chunk:
-                    break
-                fh.write(chunk)
-    os.replace(tmp, dest)
+    try:
+        if _cf_requests is not None:
+            try:
+                sess = cf_client()
+                resp = sess.get(url, timeout=180, stream=True)
+                if resp.status_code in (403, 429):
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
+                    sess = cf_client(fresh=True)
+                    resp = sess.get(url, timeout=180, stream=True)
+                try:
+                    if resp.status_code >= 400:
+                        raise MoodleError("下载失败: HTTP %s" % resp.status_code)
+                    ctype = resp.headers.get("Content-Type") or ""
+                    first = True
+                    with open(tmp, "wb") as fh:
+                        for chunk in resp.iter_content(262144):
+                            if not chunk:
+                                continue
+                            if first:
+                                first = False
+                                if chunk[:1] == b"{" and b'"error' in chunk[:200]:
+                                    raise MoodleError(
+                                        "下载被拒，站点返回：%s" % chunk[:200].decode("utf-8", "replace"))
+                            fh.write(chunk)
+                finally:
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
+            except MoodleError:
+                raise
+            except Exception as exc:
+                raise MoodleError("下载失败: %s" % exc)
+        else:
+            req = urllib.request.Request(url, headers={"User-Agent": "MoodleMCP/1.1"})
+            with urllib.request.urlopen(req, timeout=180, context=ssl.create_default_context()) as resp:
+                ctype = resp.headers.get("Content-Type") or ""
+                first = resp.read(65536)
+                if first[:1] == b"{" and b'"error' in first[:200]:
+                    raise MoodleError("下载被拒，站点返回：%s" % first[:200].decode("utf-8", "replace"))
+                with open(tmp, "wb") as fh:
+                    fh.write(first)
+                    while True:
+                        chunk = resp.read(262144)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+        os.replace(tmp, dest)
+    except MoodleError:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except Exception:
+                pass
+        raise
     return os.path.getsize(dest), ctype
 
 
