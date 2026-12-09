@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 <img src="docs/banner.svg" alt="Moodle-Mcp" width="100%">
 
@@ -43,7 +43,7 @@ Read assignments, deadlines and course files straight out of the Moodle Web Serv
 > **Actively maintained.** Latest release **v1.5.0** (2026-12-07): the request layer now survives Cloudflare —
 > optional `curl_cffi` browser TLS impersonation over one reused session, with a single transparent rebuild and
 > retry on `403`/`429`, and a `urllib` fallback when it is not installed. No new hard dependency, no change to
-> any tool's logic or output. Full [changelog](#changelog-) at the end of this file.
+> any tool's logic or output. Full [changelog](CHANGELOG.md) covers every release with its rationale and the agent-side usage notes.
 
 ## Preview 🖥️
 
