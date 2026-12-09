@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 <img src="docs/banner.svg" alt="Moodle-Mcp" width="100%">
 
@@ -288,10 +288,13 @@ Output is UTF-8. In legacy consoles run `chcp 65001` first, or use Windows Termi
 | Version | Date | Highlights |
 |---|---|---|
 | **1.5.0** | 2026-12-07 | Request layer rebuilt for Cloudflare-protected sites: optional `curl_cffi` with browser TLS impersonation, one reused session so `cf_clearance` persists, and a single transparent session rebuild + retry on `403`/`429`. Falls back to `urllib` when `curl_cffi` is absent, so no new hard dependency and no change to any tool's logic or output. Documented `403 Just a moment...` and `webservice_access_exception` in Troubleshooting. |
+| **1.4.0** | 2026-11-01 | New `moodle_config_status` (token-free self-check: config path, parse result, env overrides, masked token) and `moodle_setup_guide` (token acquisition, SSO caveat). Repository renamed to `Moodle-MCP`. |
 | **1.3.0** | 2026-10-27 | New `moodle_quiz_status` — attempt state, best score and time windows read from `mod_quiz_get_user_attempts`. The quiz blind spot is closed; `moodle_weekly_digest` now points to it. |
 | **1.2.0** | 2026-10-27 | Week numbering is taken from section titles only. Blocks that carry no week number (`Online Judge Questions`, `Project Submission`) keep their own names instead of being silently renumbered. |
 | **1.1.0** | 2026-10-27 | New `moodle_download_week` — pulls a whole week's slides and assignment attachments, verifies size, and skips files that are already on disk. |
 | **1.0.0** | 2026-10-27 | First release: six read-only tools over the Moodle REST Web Service, stdlib only. |
+
+Each release also has a full entry — what it contains, **why** it was made, and **how an agent should drive that version** — in [CHANGELOG.md](CHANGELOG.md) ([繁體中文](CHANGELOG.zh-TW.md)).
 
 ## Roadmap 🗺️
 
